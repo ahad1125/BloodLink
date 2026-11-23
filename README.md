@@ -16,3 +16,12 @@ The password must contain at least 8 characters, with an uppercase letter, lower
 ## Identity flow
 
 Registration stores users through ASP.NET Core Identity, assigns the selected role, and signs the new account in. Login uses Identity’s password verification and lockout. Dashboard access is based on the signed-in account’s role. Requesters can create and view their own saved blood requests.
+
+## Current 25% milestone
+
+- Identity profiles include editable full name, city, phone number, and blood group. Role assignment remains controlled by registration and authorization.
+- Requester blood request reads and writes use the `IBloodRequestRepository` abstraction and its Dapper/SQLite implementation. Identity and schema migrations continue to use EF Core.
+- The requester dashboard submits new requests with `fetch` and updates the request list without reloading. The endpoint validates the anti-forgery token and only accepts requests from the signed-in requester.
+- Shared Razor layout sections are available for `Head`, `Styles`, `Header`, `Footer`, and `Scripts`.
+
+The Dapper connection uses the same `DefaultConnection` SQLite setting as EF Core. Email delivery is not configured yet. Identity email-dependent pages render, but messages are not delivered; configure a real `IEmailSender` before enabling email confirmation, password reset, or email-change flows.

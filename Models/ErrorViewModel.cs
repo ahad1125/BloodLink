@@ -1,4 +1,4 @@
-namespace Web_Project.Models
+namespace BloodLink.Models
 {
     public class ErrorViewModel
     {

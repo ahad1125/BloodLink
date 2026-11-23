@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using BloodLink.Models;
 using Web_Project.Models;
+using Web_Project.Repositories;
+using Web_Project.ViewModels;
 
 namespace Web_Project.Controllers;
 
@@ -10,7 +12,7 @@ public class HomeController(
     UserManager<ApplicationUser> userManager,
     SignInManager<ApplicationUser> signInManager,
     RoleManager<IdentityRole> roleManager,
-    ApplicationDbContext db) : Controller
+    IBloodRequestRepository bloodRequestRepository) : Controller
 {
     public IActionResult Index() => View();
     public IActionResult Privacy() => View();
@@ -116,17 +118,15 @@ public class HomeController(
         ViewData["City"] = user.City;
         ViewData["BloodGroup"] = user.BloodGroup ?? "Not set";
         if (view == "Requester")
-            ViewBag.Requests = await db.BloodRequests.Where(request => request.RequesterId == user.Id)
-                .OrderByDescending(request => request.CreatedAtUtc).Take(10).ToListAsync();
+            ViewBag.Requests = await bloodRequestRepository.GetForRequesterAsync(user.Id);
         return View(view);
     }
 
     [Authorize(Roles = "Requester")]
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> RequestBlood(string bloodGroup, int units, string hospital)
+    public async Task<IActionResult> RequestBlood(BloodRequestInput input, CancellationToken cancellationToken)
     {
-        var validGroups = new[] { "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-" };
-        if (!validGroups.Contains(bloodGroup) || units is < 1 or > 20 || string.IsNullOrWhiteSpace(hospital))
+        if (!ModelState.IsValid)
         {
             TempData["Notice"] = "Enter a valid blood group, unit count (1–20), and hospital.";
             return RedirectToAction(nameof(Dashboard));
@@ -134,14 +134,7 @@ public class HomeController(
 
         var user = await userManager.GetUserAsync(User);
         if (user is null) return Challenge();
-        db.BloodRequests.Add(new BloodRequest
-        {
-            BloodGroup = bloodGroup,
-            Units = units,
-            Hospital = hospital.Trim(),
-            RequesterId = user.Id
-        });
-        await db.SaveChangesAsync();
+        await bloodRequestRepository.CreateAsync(user.Id, input, cancellationToken);
         TempData["Notice"] = "Your blood request has been saved.";
         return RedirectToAction(nameof(Dashboard));
     }

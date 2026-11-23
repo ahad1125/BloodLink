@@ -1,2 +1,130 @@
-@{ ViewData["Title"] = "Requester workspace"; }
-<div class="container py-5"><span class="eyebrow">REQUESTER HOME</span><h1 class="h2 fw-bold mt-2">Let’s find the help you need, @ViewData["DisplayName"].</h1><p class="text-secondary">Create a request or check the progress of an existing one.</p><section class="content-card mb-4"><h2 class="h5 fw-bold">Post a blood request</h2><form method="post" asp-action="RequestBlood"><div class="row g-3"><div class="col-sm-6"><label class="form-label" for="bloodGroup">Blood group</label><select id="bloodGroup" name="bloodGroup" class="form-select" required><option value="">Select group</option>@foreach(var g in new[]{"A+","A-","B+","B-","AB+","AB-","O+","O-"}){<option>@g</option>}</select></div><div class="col-sm-6"><label class="form-label" for="units">Units needed</label><input id="units" name="units" type="number" class="form-control" min="1" max="20" required /></div><div class="col-12"><label class="form-label" for="hospital">Hospital</label><input id="hospital" name="hospital" class="form-control" maxlength="160" required /></div><div class="col-12"><button class="btn btn-danger rounded-pill" type="submit">Submit request →</button></div></div></form></section><section class="content-card"><h2 class="h5 fw-bold">Your requests</h2>@if (ViewBag.Requests is System.Collections.Generic.List<Web_Project.Models.BloodRequest> requests && requests.Count > 0){<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Blood</th><th>Units</th><th>Hospital</th><th>Status</th><th>Submitted</th></tr></thead><tbody>@foreach(var request in requests){<tr><td>@request.BloodGroup</td><td>@request.Units</td><td>@request.Hospital</td><td>@request.Status</td><td>@request.CreatedAtUtc.ToLocalTime().ToString("g")</td></tr>}</tbody></table></div>}else{<p class="text-secondary mb-0">No requests yet. Your submissions will show here.</p>}</section></div>
+@{
+    ViewData["Title"] = "Requester workspace";
+    var requests = ViewBag.Requests as IReadOnlyList<Web_Project.Models.BloodRequest>
+        ?? Array.Empty<Web_Project.Models.BloodRequest>();
+}
+
+<div class="container py-5">
+    <span class="eyebrow">REQUESTER HOME</span>
+    <h1 class="h2 fw-bold mt-2">Let’s find the help you need, @ViewData["DisplayName"].</h1>
+    <p class="text-secondary">Create a request or check the progress of an existing one.</p>
+
+    <section class="content-card mb-4" aria-labelledby="new-request-heading">
+        <h2 id="new-request-heading" class="h5 fw-bold">Post a blood request</h2>
+        <form id="blood-request-form" asp-controller="BloodRequests" asp-action="Create" method="post" asp-antiforgery="true">
+            <div class="row g-3">
+                <div class="col-sm-6">
+                    <label class="form-label" for="bloodGroup">Blood group</label>
+                    <select id="bloodGroup" name="BloodGroup" class="form-select" required>
+                        <option value="">Select group</option>
+                        @foreach (var group in new[] { "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-" })
+                        {
+                            <option value="@group">@group</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="units">Units needed</label>
+                    <input id="units" name="Units" type="number" class="form-control" min="1" max="20" required />
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="hospital">Hospital</label>
+                    <input id="hospital" name="Hospital" class="form-control" maxlength="160" required />
+                </div>
+                <div class="col-12 d-flex align-items-center gap-3">
+                    <button id="submit-blood-request" class="btn btn-danger rounded-pill" type="submit">Submit request →</button>
+                    <span id="request-form-message" class="small" role="status" aria-live="polite"></span>
+                </div>
+            </div>
+        </form>
+    </section>
+
+    <section class="content-card" aria-labelledby="requests-heading">
+        <h2 id="requests-heading" class="h5 fw-bold">Your requests</h2>
+        <p id="no-requests-message" class="text-secondary mb-0" hidden>No requests yet. Your submissions will show here.</p>
+        <div id="request-table-container" class="table-responsive" @(requests.Count == 0 ? "hidden" : null)>
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr><th>Blood</th><th>Units</th><th>Hospital</th><th>Status</th><th>Submitted</th></tr>
+                </thead>
+                <tbody id="request-list">
+                    @foreach (var request in requests)
+                    {
+                        <tr>
+                            <td>@request.BloodGroup</td>
+                            <td>@request.Units</td>
+                            <td>@request.Hospital</td>
+                            <td>@request.Status</td>
+                            <td>@request.CreatedAtUtc.ToLocalTime().ToString("g")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const form = document.getElementById("blood-request-form");
+            const submitButton = document.getElementById("submit-blood-request");
+            const message = document.getElementById("request-form-message");
+            const list = document.getElementById("request-list");
+            const tableContainer = document.getElementById("request-table-container");
+            const emptyMessage = document.getElementById("no-requests-message");
+
+            function showMessage(text, isError = false) {
+                message.textContent = text;
+                message.className = isError ? "small text-danger" : "small text-success";
+            }
+
+            function addRequest(request) {
+                const row = document.createElement("tr");
+                const submitted = new Date(request.createdAtUtc).toLocaleString();
+                [request.bloodGroup, request.units, request.hospital, request.status, submitted].forEach(value => {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+                list.prepend(row);
+                tableContainer.hidden = false;
+                emptyMessage.hidden = true;
+            }
+
+            form.addEventListener("submit", async event => {
+                event.preventDefault();
+                if (!form.reportValidity()) return;
+
+                submitButton.disabled = true;
+                showMessage("Saving your request…");
+                try {
+                    const response = await fetch(form.action, {
+                        method: "POST",
+                        body: new FormData(form),
+                        credentials: "same-origin",
+                        headers: { "Accept": "application/json" }
+                    });
+                    const result = await response.json().catch(() => null);
+                    if (!response.ok) {
+                        const validationMessages = result?.errors
+                            ? Object.values(result.errors).flat().join(" ")
+                            : result?.title;
+                        throw new Error(validationMessages || "The request could not be saved. Please try again.");
+                    }
+
+                    addRequest(result);
+                    form.reset();
+                    showMessage("Your blood request has been saved.");
+                } catch (error) {
+                    showMessage(error.message || "The request could not be saved. Please try again.", true);
+                } finally {
+                    submitButton.disabled = false;
+                }
+            });
+
+            emptyMessage.hidden = list.children.length !== 0;
+            tableContainer.hidden = list.children.length === 0;
+        })();
+    </script>
+}

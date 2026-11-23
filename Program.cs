@@ -1,13 +1,55 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using System.IO;
+using Web_Project.Data;
 using Web_Project.Models;
+using Web_Project.Repositories;
+using Web_Project.Services;
+using Microsoft.AspNetCore.Identity.UI.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+var dataDirectory = builder.Configuration["BLOODLINK_DATA_DIRECTORY"];
+if (string.IsNullOrWhiteSpace(dataDirectory))
+{
+    dataDirectory = builder.Environment.IsDevelopment()
+        ? builder.Environment.ContentRootPath
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "BloodLink");
+}
+dataDirectory = Path.GetFullPath(dataDirectory);
+Directory.CreateDirectory(dataDirectory);
+
+var keyDirectory = builder.Environment.IsDevelopment()
+    ? Path.Combine(builder.Environment.ContentRootPath, ".dataprotection-keys")
+    : Path.Combine(dataDirectory, "dataprotection-keys");
+Directory.CreateDirectory(keyDirectory);
+builder.Services.AddDataProtection()
+    .SetApplicationName("BloodLink")
+    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+if (!builder.Environment.IsDevelopment())
+{
+    var sqliteConnection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString);
+    if (!string.IsNullOrWhiteSpace(sqliteConnection.DataSource)
+        && sqliteConnection.DataSource != ":memory:"
+        && !Path.IsPathRooted(sqliteConnection.DataSource))
+    {
+        sqliteConnection.DataSource = Path.Combine(dataDirectory, sqliteConnection.DataSource);
+    }
+    connectionString = sqliteConnection.ToString();
+}
+// Keep EF Core and the Dapper connection factory on the same resolved SQLite file.
+builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString;
+
 builder.Services.AddControllersWithViews();
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddRazorPages();
+builder.Services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddSingleton<IDbConnectionFactory, SqliteConnectionFactory>();
+builder.Services.AddScoped<IBloodRequestRepository, DapperBloodRequestRepository>();
+builder.Services.AddSingleton<IEmailSender, DisabledEmailSender>();
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.User.RequireUniqueEmail = true;
@@ -30,32 +72,31 @@ builder.Services.ConfigureApplicationCookie(options =>
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
 app.UseRouting();
-
 app.UseAuthentication();
 app.UseAuthorization();
-
 app.MapStaticAssets();
-
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}")
     .WithStaticAssets();
+app.MapRazorPages().WithStaticAssets();
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var services = scope.ServiceProvider;
+    var db = services.GetRequiredService<ApplicationDbContext>();
     await db.Database.MigrateAsync();
-    var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+
+    var roles = services.GetRequiredService<RoleManager<IdentityRole>>();
     foreach (var role in new[] { "Donor", "Requester", "Hospital", "Administrator" })
     {
         if (!await roles.RoleExistsAsync(role))
@@ -66,7 +107,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var adminPassword = builder.Configuration["BLOODLINK_ADMIN_PASSWORD"];
     if (!string.IsNullOrWhiteSpace(adminEmail) && !string.IsNullOrWhiteSpace(adminPassword))
     {
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var users = services.GetRequiredService<UserManager<ApplicationUser>>();
         var admin = await users.FindByEmailAsync(adminEmail);
         if (admin is null)
         {
@@ -82,6 +123,7 @@ await using (var scope = app.Services.CreateAsyncScope())
             if (!created.Succeeded)
                 throw new InvalidOperationException($"Could not create the configured administrator: {string.Join("; ", created.Errors.Select(error => error.Description))}");
         }
+
         if (!await users.IsInRoleAsync(admin, "Administrator"))
             await users.AddToRoleAsync(admin, "Administrator");
     }

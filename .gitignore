@@ -1,7 +1,9 @@
 bin/
 obj/
+publish/
 .vs/
 .tools/
 *.db
 *.db-shm
 *.db-wal
+.dataprotection-keys/
