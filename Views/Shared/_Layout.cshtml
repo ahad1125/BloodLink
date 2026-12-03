@@ -20,6 +20,7 @@
                     <a class="nav-link" asp-controller="Home" asp-action="Index" asp-fragment="roles">For everyone</a>
                     @if (User.Identity?.IsAuthenticated == true)
                     {
+                        @await Component.InvokeAsync("Notifications")
                         <a class="nav-link" asp-controller="Home" asp-action="Dashboard">@User.Identity.Name</a>
                         <a class="nav-link" asp-area="Identity" asp-page="/Account/Manage/Index">Profile</a>
                         <form asp-controller="Home" asp-action="Logout" method="post" class="d-inline"><button class="btn btn-outline-secondary rounded-pill px-4" type="submit">Log out</button></form>
@@ -44,6 +45,47 @@
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <script src="https://cdn.jsdelivr.net/npm/@@microsoft/signalr@10.0.0/dist/browser/signalr.min.js"></script>
+        <script>
+            (() => {
+                const notifications = document.getElementById("live-notifications");
+                const shownKeys = new Set();
+                window.bloodLinkNotify = (message, key) => {
+                    if (!notifications || (key && shownKeys.has(key))) return;
+                    if (key) shownKeys.add(key);
+                    const alert = document.createElement("div");
+                    alert.className = "alert alert-info shadow-sm";
+                    alert.setAttribute("role", "status");
+                    alert.textContent = message;
+                    notifications.prepend(alert);
+                    window.setTimeout(() => alert.remove(), 12000);
+                };
+
+                if (!window.signalR) {
+                    console.warn("SignalR client did not load; donor request polling remains active.");
+                    return;
+                }
+
+                const connection = new signalR.HubConnectionBuilder()
+                    .withUrl("/hubs/notifications")
+                    .withAutomaticReconnect()
+                    .build();
+
+                connection.on("BloodRequestCreated", notification => {
+                    window.bloodLinkNotify(notification.message, `request-${notification.requestId}`);
+                    window.dispatchEvent(new Event("bloodlink:request-created"));
+                });
+
+                connection.on("DonorAcceptedRequest", notification => {
+                    window.bloodLinkNotify(notification.message, `accepted-${notification.requestId}`);
+                });
+
+                connection.start().catch(error => console.error("Notification connection failed.", error));
+            })();
+        </script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

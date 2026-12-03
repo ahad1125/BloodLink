@@ -26,6 +26,7 @@ public class BloodRequest
     public string Hospital { get; set; } = "";
     public string RequesterId { get; set; } = "";
     public ApplicationUser? Requester { get; set; }
+    public string? DonorId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public string Status { get; set; } = "Matching";
 }

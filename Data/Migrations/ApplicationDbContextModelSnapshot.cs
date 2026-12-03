@@ -237,6 +237,9 @@ namespace Web_Project.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DonorId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Hospital")
                         .IsRequired()
                         .HasColumnType("TEXT");

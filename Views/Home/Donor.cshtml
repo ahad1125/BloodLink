@@ -1,2 +1,119 @@
 @{ ViewData["Title"] = "Donor workspace"; }
-<div class="container py-5"><span class="eyebrow">DONOR HOME</span><h1 class="h2 fw-bold mt-2">Good to have you here, @ViewData["DisplayName"] <span aria-hidden="true">✦</span></h1><p class="text-secondary">Your availability can be someone’s lifeline.</p><div class="alert alert-soft">♥ &nbsp; Your profile helps matching requests find you.</div><div class="row g-3 my-3">@foreach(var item in new[]{("Blood group",ViewData["BloodGroup"]?.ToString() ?? "Not set"),("Your city",ViewData["City"]?.ToString() ?? "Not set")}){<div class="col-sm-6"><div class="metric-card"><span>@item.Item1</span><strong>@item.Item2</strong></div></div>}</div><section class="content-card"><h2 class="h5 fw-bold">Nearby requests</h2><p class="text-secondary">Matching requests can be connected to your donor account.</p></section></div>
+
+<div class="container py-5">
+    <span class="eyebrow">DONOR HOME</span>
+    <h1 class="h2 fw-bold mt-2">Good to have you here, @ViewData["DisplayName"] <span aria-hidden="true">✦</span></h1>
+    <p class="text-secondary">Requests compatible with your blood group appear here. You can let the requester know you are available.</p>
+
+    <div class="row g-3 my-3">
+        <div class="col-sm-6"><div class="metric-card"><span>Blood group</span><strong>@ViewData["BloodGroup"]</strong></div></div>
+        <div class="col-sm-6"><div class="metric-card"><span>Your city</span><strong>@ViewData["City"]</strong></div></div>
+    </div>
+
+    <section class="content-card" aria-labelledby="matching-requests-heading">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+            <div>
+                <h2 id="matching-requests-heading" class="h5 fw-bold mb-1">Matching requests</h2>
+                <p class="text-secondary mb-0">New matching requests appear automatically while this page is open.</p>
+            </div>
+            <span id="donor-request-status" class="small text-secondary" role="status" aria-live="polite">Loading requests…</span>
+        </div>
+        <div id="donor-request-list" aria-live="polite"></div>
+    </section>
+
+    <form id="donor-antiforgery-token" class="d-none">@Html.AntiForgeryToken()</form>
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const list = document.getElementById("donor-request-list");
+            const status = document.getElementById("donor-request-status");
+            const token = document.querySelector("#donor-antiforgery-token input[name='__RequestVerificationToken']").value;
+            const knownRequestIds = new Set();
+            let firstLoad = true;
+
+            function render(requests) {
+                list.replaceChildren();
+                if (requests.length === 0) {
+                    const empty = document.createElement("p");
+                    empty.className = "text-secondary mb-0 py-3";
+                    empty.textContent = "There are no open requests compatible with your blood group right now.";
+                    list.appendChild(empty);
+                    return;
+                }
+
+                for (const request of requests) {
+                    const row = document.createElement("div");
+                    row.className = "request-row flex-wrap";
+
+                    const badge = document.createElement("span");
+                    badge.className = "blood-badge";
+                    badge.textContent = request.bloodGroup;
+                    row.appendChild(badge);
+
+                    const details = document.createElement("div");
+                    const hospital = document.createElement("strong");
+                    hospital.textContent = request.hospital;
+                    const summary = document.createElement("div");
+                    summary.className = "small text-secondary";
+                    summary.textContent = `${request.units} unit${request.units === 1 ? "" : "s"} · ${new Date(request.createdAtUtc).toLocaleString()}`;
+                    details.append(hospital, summary);
+                    row.appendChild(details);
+
+                    const accept = document.createElement("button");
+                    accept.type = "button";
+                    accept.className = "btn btn-danger rounded-pill ms-sm-auto";
+                    accept.dataset.requestId = request.id;
+                    accept.textContent = "I can donate";
+                    row.appendChild(accept);
+                    list.appendChild(row);
+                }
+            }
+
+            async function loadRequests() {
+                const response = await fetch("/api/donor/requests", { credentials: "same-origin" });
+                if (!response.ok) throw new Error("Could not load matching requests.");
+                const requests = await response.json();
+
+                if (!firstLoad) {
+                    for (const request of requests) {
+                        if (!knownRequestIds.has(request.id))
+                            window.bloodLinkNotify?.(`New ${request.bloodGroup} request at ${request.hospital}.`, `request-${request.id}`);
+                    }
+                }
+                requests.forEach(request => knownRequestIds.add(request.id));
+                firstLoad = false;
+                render(requests);
+                status.textContent = requests.length ? `${requests.length} matching request${requests.length === 1 ? "" : "s"}` : "No matching requests right now";
+            }
+
+            list.addEventListener("click", async event => {
+                const button = event.target.closest("button[data-request-id]");
+                if (!button) return;
+
+                button.disabled = true;
+                button.textContent = "Sending…";
+                try {
+                    const response = await fetch(`/api/donor/requests/${button.dataset.requestId}/accept`, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "RequestVerificationToken": token }
+                    });
+                    const result = await response.json().catch(() => null);
+                    if (!response.ok) throw new Error(result?.message || "Your response could not be saved.");
+                    window.bloodLinkNotify?.("Your availability was sent to the requester.", `accepted-${result.id}`);
+                    await loadRequests();
+                } catch (error) {
+                    status.textContent = error.message;
+                    button.disabled = false;
+                    button.textContent = "I can donate";
+                }
+            });
+
+            window.addEventListener("bloodlink:request-created", () => loadRequests().catch(() => {}));
+            loadRequests().catch(error => status.textContent = error.message);
+            window.setInterval(() => loadRequests().catch(() => {}), 8000);
+        })();
+    </script>
+}
